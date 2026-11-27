@@ -1,4 +1,4 @@
-"""Configuration loading and AOI grid definitions."""
+"""Configuração do estudo e grades das áreas."""
 from __future__ import annotations
 
 import json
@@ -15,9 +15,8 @@ from pyproj import CRS, Transformer
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 RESULTS = ROOT / "resultados"
-VALID_DIR = ROOT / "validacao"
 
-GRID_UNIT_M = 960  # lcm(10, 30, 64): nested grids at every study resolution
+GRID_UNIT_M = 960  # múltiplo de 10 m e de 64 m: as grades das duas resoluções se encaixam
 
 
 def load_config(path: str | Path = ROOT / "config.yaml", modo_rapido: bool | None = None) -> dict:
@@ -28,9 +27,7 @@ def load_config(path: str | Path = ROOT / "config.yaml", modo_rapido: bool | Non
         modo_rapido = cfg["projeto"]["modo_rapido"] if env is None else env not in ("0", "false", "False")
     cfg["projeto"]["modo_rapido"] = bool(modo_rapido)
     cfg["run"] = cfg["modos"]["rapido" if modo_rapido else "completo"]
-    names = cfg["classes"]["nomes"]
-    cfg["classes"]["id"] = {n: i for i, n in enumerate(names)}
-    for d in (DATA, RESULTS, VALID_DIR):
+    for d in (DATA, RESULTS):
         d.mkdir(exist_ok=True)
     return cfg
 
@@ -39,26 +36,21 @@ def set_seeds(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     os.environ["PYTHONHASHSEED"] = str(seed)
-    try:
-        import torch
+    import torch
 
-        torch.manual_seed(seed)
-        torch.use_deterministic_algorithms(True, warn_only=True)
-    except ImportError:
-        pass
+    torch.manual_seed(seed)
+    torch.use_deterministic_algorithms(True, warn_only=True)
 
 
-def aois_brasil(cfg: dict) -> list[str]:
-    return [a for a in cfg["run"]["aois"] if cfg["aois"][a]["pais"] == "BR"]
-
-
-def aois_por_papel(cfg: dict, papel: str) -> list[str]:
-    return [a for a in cfg["run"]["aois"] if cfg["aois"][a]["papel"] == papel]
+def aois(cfg: dict, pais: str | None = None, papel: str | None = None) -> list[str]:
+    """Áreas filtradas por país (BR, DK) e/ou papel (treino, holdout), na ordem do config.yaml."""
+    return [a for a, v in cfg["aois"].items()
+            if (pais is None or v["pais"] == pais) and (papel is None or v["papel"] == papel)]
 
 
 @dataclass(frozen=True)
 class Grid:
-    """A north-up raster grid in a metric (UTM) CRS."""
+    """Grade raster alinhada ao norte, num CRS métrico (UTM)."""
 
     crs: CRS
     minx: float
@@ -89,12 +81,6 @@ class Grid:
         xs, ys = t.transform([x0, x1, x0, x1], [y0, y0, y1, y1])
         return min(xs) - pad_deg, min(ys) - pad_deg, max(xs) + pad_deg, max(ys) + pad_deg
 
-    def pixel_lonlat(self, rows: np.ndarray, cols: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        x = self.minx + (cols + 0.5) * self.res
-        y = self.maxy - (rows + 0.5) * self.res
-        t = Transformer.from_crs(self.crs, 4326, always_xy=True)
-        return t.transform(x, y)
-
 
 def utm_crs(lon: float, lat: float) -> CRS:
     zone = int((lon + 180) // 6) + 1
@@ -107,7 +93,7 @@ def aoi_grid(cfg: dict, aoi: str, res: int = 10) -> Grid:
     assert size % GRID_UNIT_M == 0
     crs = utm_crs(lon, lat)
     cx, cy = Transformer.from_crs(4326, crs, always_xy=True).transform(lon, lat)
-    # snap the corner to the 960 m lattice so grids are reproducible
+    # canto encaixado numa grade de 960 m, para as grades serem reproduzíveis
     minx = np.floor((cx - size / 2) / GRID_UNIT_M) * GRID_UNIT_M
     maxy = np.ceil((cy + size / 2) / GRID_UNIT_M) * GRID_UNIT_M
     return Grid(crs, float(minx), float(maxy), size, res)

@@ -1,76 +1,69 @@
-"""Plot helpers shared by the notebook."""
+"""Figuras do notebook."""
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 
-CLASS_COLORS = {
-    "outros": "#d9d3c7",
-    "agua": "#2b6cb0",
-    "vegetacao_baixa": "#c6d96a",
-    "floresta": "#1f6b3a",
-    "construcoes": "#b83232",
-    "estrada": "#111111",
-}
-CLASS_LABELS = {"outros": "outros", "agua": "água", "vegetacao_baixa": "vegetação baixa", "floresta": "floresta",
-                "construcoes": "construções", "estrada": "estrada"}
-MODEL_COLORS = {"rf": "#4c78a8", "lgbm": "#f58518", "tempcnn": "#54a24b", "ltae": "#b279a2", "unet": "#9d755d"}
-MODEL_LABELS = {"rf": "Random Forest", "lgbm": "LightGBM", "tempcnn": "TempCNN", "ltae": "L-TAE leve", "unet": "U-Net"}
+from .models import MODELS
+
+MODEL_COLORS = {"unet": "#4c78a8", "unet_tempo": "#e45756"}
+# mapa de acertos: fundo, acerto, falso positivo (estrada inventada), falso negativo (estrada perdida)
+HIT_COLORS = ["#f4f4f4", "#111111", "#e45756", "#4c78a8"]
+HIT_LABELS = ["acerto (estrada encontrada)", "estrada inventada", "estrada perdida"]
 
 
-def class_cmap(names):
-    cmap = ListedColormap([CLASS_COLORS[n] for n in names])
-    cmap.set_bad("white")
-    return cmap
+def true_color(cube: dict) -> np.ndarray:
+    """Cor verdadeira: mediana das datas sem nuvem, contraste esticado até o percentil 98."""
+    bands = [str(b) for b in cube["bands"]]
+    rgb = [bands.index(b) for b in ("red", "green", "blue")]
+    d = cube["data"][:, rgb].astype(np.float32) / 1e4
+    d = np.where(cube["valid"][:, None], d, np.nan)
+    with np.errstate(all="ignore"):
+        img = np.nanmedian(d, 0).transpose(1, 2, 0)
+        img = img / np.nanpercentile(img, 98)
+    return np.nan_to_num(np.clip(img, 0, 1))
 
 
-def show_classes(ax, arr, names, title=""):
-    a = np.ma.masked_equal(arr, 255)
-    ax.imshow(a, cmap=class_cmap(names), vmin=-0.5, vmax=len(names) - 0.5, interpolation="nearest")
+def hit_map(label10: np.ndarray, pred10: np.ndarray) -> np.ndarray:
+    """0 = sem estrada nos dois, 1 = acerto, 2 = estrada inventada, 3 = estrada perdida."""
+    y, p = label10.astype(bool), pred10.astype(bool)
+    out = np.zeros(y.shape, np.uint8)
+    out[y & p], out[~y & p], out[y & ~p] = 1, 2, 3
+    return out
+
+
+def show_hits(ax, label10, pred10, title=""):
+    ax.imshow(hit_map(label10, pred10), cmap=ListedColormap(HIT_COLORS), vmin=0, vmax=3, interpolation="nearest")
     ax.set_title(title, fontsize=9)
     ax.set_axis_off()
 
 
-def class_legend(fig, names, **kw):
-    handles = [Patch(color=CLASS_COLORS[n], label=CLASS_LABELS[n]) for n in names]
-    fig.legend(handles=handles, loc="lower center", ncol=len(names), frameon=False, fontsize=9, **kw)
+def hit_legend(fig, **kw):
+    fig.legend(handles=[Patch(color=c, label=l) for c, l in zip(HIT_COLORS[1:], HIT_LABELS)],
+               loc="lower center", ncol=3, frameon=False, fontsize=9, **kw)
 
 
-def error_map(label, pred):
-    """0 = correct, 1 = error, 255 = not evaluated."""
-    out = np.full(label.shape, 255, np.uint8)
-    ok = (label != 255) & (pred != 255)
-    out[ok] = (label[ok] != pred[ok]).astype(np.uint8)
-    return out
+def bars(ax, df, metric: str, title: str = "", ceiling: dict | None = None):
+    """Barras por dados (eixo x) e modelo (cor), com o intervalo de confiança de 95 %.
 
-
-def f1_vs_resolution(ax, df, metric="f1_estrada", title="", show_cbers=True):
-    """One line per model (S2 native 10 m + degraded 30/64 m); CBERS 64 m real as separate markers."""
-    s2 = df[df["sensor"] == "s2"]
-    for m, g in s2.groupby("modelo"):
-        c = MODEL_COLORS.get(m, "gray")
-        single = g.groupby("res_m").size().max() == 1          # one AOI per point: its block-bootstrap CI is valid
-        a = g.groupby("res_m")[metric].mean()
-        ax.plot(a.index, a.values, "-o", color=c, label=MODEL_LABELS.get(m, m), lw=2)
-        if single and f"{metric}_ic_inf" in g:
-            gg = g.sort_values("res_m")
-            ax.fill_between(gg["res_m"], gg[f"{metric}_ic_inf"], gg[f"{metric}_ic_sup"], color=c, alpha=0.12, lw=0)
-        elif not single:                                         # several AOIs: show the spread across AOIs
-            lo, hi = g.groupby("res_m")[metric].min(), g.groupby("res_m")[metric].max()
-            ax.fill_between(lo.index, lo.values, hi.values, color=c, alpha=0.08, lw=0)
-    if show_cbers:
-        cb = df[df["sensor"] == "cbers"]
-        for m, g in cb.groupby("modelo"):
-            ax.plot([64 + 2], [g[metric].mean()], marker="D", ls="none", color=MODEL_COLORS.get(m, "gray"),
-                    markeredgecolor="black", markersize=7)
-        if len(cb):
-            ax.plot([], [], marker="D", ls="none", color="white", markeredgecolor="black", label="CBERS-4/4A WFI 64 m (real)")
-    ax.set_xticks([10, 30, 64])
-    ax.set_xlabel("resolução espacial (m)")
-    ax.set_ylabel(metric.replace("_", " "))
-    ax.set_ylim(bottom=0)
-    ax.grid(alpha=0.3)
+    `ceiling` = {dados: valor} desenha o melhor valor possível em cada resolução (rótulo perfeito).
+    """
+    keys = list(dict.fromkeys(df["dados"]))
+    models = [m for m in MODELS if m in set(df["modelo"])]
+    w = 0.8 / len(models)
+    for j, m in enumerate(models):
+        g = df[df["modelo"] == m].set_index("dados").reindex(keys)
+        x = np.arange(len(keys)) + (j - (len(models) - 1) / 2) * w
+        err = np.clip(np.vstack([g[metric] - g[f"{metric}_ic_inf"], g[f"{metric}_ic_sup"] - g[metric]]), 0, None)
+        ax.bar(x, g[metric], w, yerr=err, capsize=3, color=MODEL_COLORS[m], label=MODELS[m])
+    if ceiling:
+        for i, k in enumerate(keys):
+            if k in ceiling:
+                ax.hlines(ceiling[k], i - 0.45, i + 0.45, colors="black", linestyles="--", lw=1)
+        ax.plot([], [], "k--", lw=1, label="melhor possível (rótulo perfeito)")
+    ax.set_xticks(range(len(keys)), keys)
+    ax.set_ylim(0, 1)
     ax.set_title(title, fontsize=10)
-    ax.legend(fontsize=8, frameon=False)
+    ax.grid(alpha=0.3, axis="y")
+    ax.legend(frameon=False, fontsize=8)
