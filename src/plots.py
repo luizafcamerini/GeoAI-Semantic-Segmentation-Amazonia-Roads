@@ -47,7 +47,8 @@ def hit_legend(fig, **kw):
 def bars(ax, df, metric: str, title: str = "", ceiling: dict | None = None):
     """Barras por dados (eixo x) e modelo (cor), com o intervalo de confiança de 95 %.
 
-    `ceiling` = {dados: valor} desenha o melhor valor possível em cada resolução (rótulo perfeito).
+    `ceiling` = {dados: valor} desenha o teto em cada resolução: o próprio rótulo, como se o modelo acertasse
+    tudo. É um limite máximo, porque supõe que toda via do OSM aparece na imagem.
     """
     keys = list(dict.fromkeys(df["dados"]))
     models = [m for m in MODELS if m in set(df["modelo"])]
@@ -61,7 +62,7 @@ def bars(ax, df, metric: str, title: str = "", ceiling: dict | None = None):
         for i, k in enumerate(keys):
             if k in ceiling:
                 ax.hlines(ceiling[k], i - 0.45, i + 0.45, colors="black", linestyles="--", lw=1)
-        ax.plot([], [], "k--", lw=1, label="melhor possível (rótulo perfeito)")
+        ax.plot([], [], "k--", lw=1, label="teto da grade (rótulo perfeito)")
     ax.set_xticks(range(len(keys)), keys)
     ax.set_ylim(0, 1)
     ax.set_title(title, fontsize=10)

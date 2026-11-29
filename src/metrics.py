@@ -2,7 +2,7 @@
 
 Toda previsão é comparada na grade de 10 m, contra o mesmo rótulo de 10 m: a previsão de 64 m é ampliada
 (cada pixel de 64 m vira os pixels de 10 m que ele cobre). O artigo faz o mesmo ao comparar modelos com
-rótulos de 10 m e de 5 m. Assim a régua é a mesma para todas as resoluções.
+rótulos em grades de 10 m e de 5 m. Assim a régua é a mesma para todas as resoluções.
 """
 from __future__ import annotations
 

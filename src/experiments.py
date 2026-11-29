@@ -237,5 +237,9 @@ def evaluate(store: Store, aoi: str, pred: np.ndarray, res: int) -> dict:
 
 
 def ceiling(store: Store, aoi: str, res: int) -> dict:
-    """O melhor possível em `res`: o próprio rótulo de `res` m, ampliado e comparado com o de 10 m."""
+    """Teto em `res`: o próprio rótulo de `res` m, ampliado e comparado com o de 10 m.
+
+    É um limite máximo: supõe que toda via do OSM aparece na imagem, o que pode não valer para as vias
+    mais estreitas que o pixel.
+    """
     return evaluate(store, aoi, store.label(aoi, res), res)
